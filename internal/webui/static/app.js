@@ -142,7 +142,10 @@ const fmt = n => {
   if (n >= 1e6) return parseFloat((n / 1e6).toFixed(2)) + 'M';
   return n.toLocaleString();
 };
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+// 单引号一并转义：大量按钮把值拼进 onclick="fn('...')" 这类属性里，
+// 客户端可控的内容（如 X-Request-Id）含单引号时会截断属性并注入脚本。
+// 浏览器在执行事件处理函数前会先把实体解码回原文，语义不变。
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
 function fmtTime(t) {
   if (!t) return '-';
@@ -179,33 +182,6 @@ function copyText(text) {
   navigator.clipboard?.writeText(text).then(() => toast('已复制'), () => toast('复制失败', true));
 }
 
-/* 通用竖直柱状图 */
-function renderColumns(elId, items, opts = {}) {
-  const el = $(elId);
-  if (!el) return;
-  if (!items || !items.length) { el.innerHTML = '<div class="muted">暂无数据</div>'; return; }
-  // 度量值：默认按次数；showTokens 时按「输入+输出 token 总量」
-  const val = i => opts.showTokens ? ((i.prompt_tokens || 0) + (i.completion_tokens || 0)) : (i.count || 0);
-  // 统一按度量值降序，柱状图横向空间有限，只取前 N 个
-  const list = items.slice().sort((a, b) => val(b) - val(a)).slice(0, opts.top || 12);
-  const max = Math.max(...list.map(val), 1);
-  el.innerHTML = list.map(i => {
-    const pct = Math.max(3, Math.round(val(i) * 92 / max)); // 92% 封顶，柱顶留出数值位
-    const bad = !opts.showTokens && i.failed > 0;
-    const head = opts.showTokens ? `↓${fmt(i.prompt_tokens)} ↑${fmt(i.completion_tokens)}`
-      : opts.showLatency ? fmtLatency(i.avg_latency_ms)
-      : `${fmt(i.count)} 次`;
-    const tip = [
-      i.name, `${fmt(i.count)} 次`, i.failed ? `失败 ${fmt(i.failed)}` : '',
-      i.avg_latency_ms != null ? `平均 ${fmtLatency(i.avg_latency_ms)}` : '',
-      i.prompt_tokens || i.completion_tokens ? `↓${fmt(i.prompt_tokens)} ↑${fmt(i.completion_tokens)}` : ''
-    ].filter(Boolean).join(' · ');
-    return `<div class="col" title="${esc(tip)}">
-      <div class="col-top"><div class="col-val">${head}</div><div class="col-bar ${bad ? 'bad' : ''}" style="height:${pct}%"></div></div>
-      <div class="col-name">${esc(String(i.name).slice(0, 10))}</div></div>`;
-  }).join('');
-}
-
 /* ===== 横向条形图（展示全部条目 + 详细数值） ===== */
 function renderBars(elId, items, opts = {}) {
   const el = $(elId);
@@ -234,117 +210,6 @@ function renderBars(elId, items, opts = {}) {
       '<div class="hinfo">' + main + (extra ? ' <span class="hm">· ' + extra + '</span>' : '') + '</div>' +
       '</div>';
   }).join('');
-}
-
-/* ===== 折线图（Canvas 绘制：文字固定像素不变形、随主题变色、窗口缩放自适应） ===== */
-const _lineCharts = {};
-
-// 首页聚合分析折线图：语义与 renderColumns 完全一致，仅把「柱」换成「折线 + 面积」
-function renderLine(elId, items, opts = {}) {
-  const el = $(elId);
-  if (!el) return;
-  if (!items || !items.length) { el.innerHTML = '<div class="muted">暂无数据</div>'; delete _lineCharts[elId]; return; }
-  _lineCharts[elId] = { items, opts };
-  drawLineChart(el, items, opts);
-}
-
-function drawLineChart(el, items, opts) {
-  const val = i => opts.showTokens ? ((i.prompt_tokens || 0) + (i.completion_tokens || 0)) : (i.count || 0);
-  const list = items.slice().sort((a, b) => val(b) - val(a)).slice(0, opts.top || 12);
-  const max = Math.max(...list.map(val), 1);
-  const n = list.length;
-
-  let cv = el.querySelector('canvas');
-  if (!cv) { cv = document.createElement('canvas'); el.innerHTML = ''; el.appendChild(cv); }
-  const dpr = window.devicePixelRatio || 1;
-  const w = Math.max(el.clientWidth, 240);
-  const h = 220;
-  cv.width = Math.round(w * dpr);
-  cv.height = Math.round(h * dpr);
-  cv.style.width = w + 'px';
-  cv.style.height = h + 'px';
-  const ctx = cv.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-
-  const cs = getComputedStyle(document.documentElement);
-  const primary = cs.getPropertyValue('--primary').trim();
-  const muted = cs.getPropertyValue('--muted').trim();
-  const err = cs.getPropertyValue('--err').trim();
-  const panel = cs.getPropertyValue('--panel').trim();
-  const border = cs.getPropertyValue('--border').trim();
-
-  const padL = 46, padR = 20, padT = 24, padB = 30;
-  const iw = w - padL - padR, ih = h - padT - padB;
-  const pts = list.map((i, idx) => {
-    const x = n > 1 ? padL + idx * iw / (n - 1) : padL + iw / 2;
-    const y = padT + ih - (val(i) / max) * ih;
-    return { x, y, i };
-  });
-  const font = '11px -apple-system, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif';
-
-  // 水平网格线 + Y 轴刻度（0 / ½max / max）
-  ctx.font = '10px -apple-system, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'middle';
-  [0, 0.5, 1].forEach(frac => {
-    const y = padT + ih - frac * ih;
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([3, 4]);
-    ctx.beginPath();
-    ctx.moveTo(padL, y);
-    ctx.lineTo(w - padR, y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = muted;
-    ctx.fillText(fmt(Math.round(max * frac)), padL - 8, y);
-  });
-
-  // 面积渐变填充（主色 → 透明）
-  const grad = ctx.createLinearGradient(0, padT, 0, padT + ih);
-  grad.addColorStop(0, hexToRgba(primary, 0.20));
-  grad.addColorStop(1, hexToRgba(primary, 0));
-  ctx.beginPath();
-  ctx.moveTo(pts[0].x, padT + ih);
-  pts.forEach(p => ctx.lineTo(p.x, p.y));
-  ctx.lineTo(pts[pts.length - 1].x, padT + ih);
-  ctx.closePath();
-  ctx.fillStyle = grad;
-  ctx.fill();
-
-  // 折线
-  ctx.beginPath();
-  pts.forEach((p, k) => k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-  ctx.strokeStyle = primary;
-  ctx.lineWidth = 2;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.stroke();
-
-  const label = i => opts.showTokens ? fmt((i.prompt_tokens || 0) + (i.completion_tokens || 0))
-    : opts.showLatency ? fmtLatency(i.avg_latency_ms) : fmt(i.count || 0);
-
-  ctx.font = font;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  pts.forEach(p => {
-    const bad = !opts.showTokens && (p.i.failed || 0) > 0;
-    // 数据点
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-    ctx.fillStyle = bad ? err : panel;
-    ctx.strokeStyle = bad ? err : primary;
-    ctx.lineWidth = 2;
-    ctx.fill();
-    ctx.stroke();
-    // 数值（点上方）
-    ctx.fillStyle = muted;
-    ctx.fillText(label(p.i), p.x, p.y - 9);
-    // 名称（底部）
-    ctx.fillStyle = muted;
-    ctx.fillText(String(p.i.name || '').slice(0, 10), p.x, h - 8);
-  });
 }
 
 // hex(#rrggbb) → rgba(r,g,b,a)，用于把主题色转成半透明面积填充
@@ -623,13 +488,9 @@ function trendTipHTML(i, opts) {
       '<div class="tip-row ' + cls + '"><span>' + k + '</span><b>' + v + '</b></div>').join('');
 }
 
-// 窗口缩放时按新宽度重绘所有折线图（测试沙箱可能没有 addEventListener，加保护）
+// 窗口缩放时按新宽度重绘趋势图（测试沙箱可能没有 addEventListener，加保护）
 if (window.addEventListener) {
   window.addEventListener('resize', () => {
-    Object.keys(_lineCharts).forEach(id => {
-      const el = $(id);
-      if (el && _lineCharts[id]) drawLineChart(el, _lineCharts[id].items, _lineCharts[id].opts);
-    });
     Object.keys(_trendCharts).forEach(id => {
       const el = $(id);
       if (el && _trendCharts[id]) drawTrend(el, _trendCharts[id].series, _trendCharts[id].opts);

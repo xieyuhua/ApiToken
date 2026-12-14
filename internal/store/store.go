@@ -210,11 +210,16 @@ func (s *Store) Upsert(ch model.Channel) (model.Channel, error) {
 	if ch.ID == "" {
 		ch.ID = model.NewChannelID(ch.Name)
 	}
-	if _, ok := s.channels[ch.ID]; !ok {
+	if old, ok := s.channels[ch.ID]; !ok {
 		ch.CreatedAt = time.Now()
 		s.order = append(s.order, ch.ID)
 	} else {
-		ch.CreatedAt = s.channels[ch.ID].CreatedAt
+		ch.CreatedAt = old.CreatedAt
+		// 统计由网关运行时维护（RecordFinish 等），管理接口的渠道编辑请求体里
+		// 不带 stats（数据来自上一次列表响应，或干脆为空）。若直接用请求体覆盖，
+		// 每次在界面上点「编辑 → 保存」都会把该渠道的请求数/token 清零，
+		// 同时经 save() 写进 gateway.json 并在重启后覆盖 stats.json。
+		ch.Stats = old.Stats
 	}
 	if ch.Weight <= 0 {
 		ch.Weight = 1
@@ -366,9 +371,6 @@ func (s *Store) CloseLogs() {
 	}
 	s.stopStatsFlusher()
 }
-
-// Config 返回配置。
-func (s *Store) Config() *config.Config { return s.cfg }
 
 // Uptime 运行时长。
 func (s *Store) Uptime() time.Duration { return time.Since(s.started) }

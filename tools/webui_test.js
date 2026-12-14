@@ -425,6 +425,18 @@ function testStatic() {
   assert(/copyText\(' \+ esc\(JSON\.stringify\(text\)\)/.test(logsHtml),
     '详情弹窗复制按钮参数经 esc 转义');
   assert(/grid-column:1\/-1/.test(logsHtml), 'Request ID 在详情汇总中独占一行');
+
+  // request_id 可由客户端通过 X-Request-Id 任意指定：不得拼进单引号 onclick 参数
+  // （客户端传 x'+(alert(1))+'y 即可注入脚本），统一走 data-rid + this.dataset
+  assert(/data-rid="' \+ esc\(e\.request_id\) \+ '"/.test(logsHtml), '日志行按钮用 data-rid 传递 request_id');
+  assert(/onclick="showDetail\(this\.dataset\.rid\)"/.test(logsHtml) &&
+    /onclick="copyId\(this\.dataset\.rid\)"/.test(logsHtml), '按钮通过 this.dataset.rid 取值（不再拼单引号参数）');
+
+  // 设置页：JS 字符串里的换行必须是 \n，写成 \\n 会在确认框里显示成字面量反斜杠 n
+  const settingsHtml = read('internal/webui/settings.html');
+  assert(!/\\\\n/.test(settingsHtml), '设置页不再残留字面量 \\\\n（应为换行符）');
+  assert(/client_keys \|\| \[\]\)\.join\('\\n'\)/.test(settingsHtml),
+    '查看明文时密钥按真实换行拼接');
 }
 
 /* ------------------------------------------------------------------ *
@@ -452,6 +464,12 @@ function testFmt() {
   const decoded = m && m[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   assert(!!m && JSON.parse(decoded) === text, '含引号的回复不再破坏复制按钮的 onclick 结构');
+
+  // esc 必须同时转义单引号：按钮普遍把值拼进 onclick="fn('...')"，
+  // 客户端可控内容（如 X-Request-Id）含单引号即可截断属性注入脚本
+  const xss = esc(`x'+(alert(1))+'y`);
+  assert(xss.indexOf("'") === -1 && xss.indexOf('&#39;') !== -1,
+    'esc 转义单引号，阻断 onclick 属性注入：' + xss);
 }
 
 /* ------------------------------------------------------------------ *

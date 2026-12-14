@@ -12,7 +12,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/xieyuhua/apitoken/internal/model"
-	"github.com/xieyuhua/apitoken/internal/util"
 )
 
 // Runtime 运行时可热更新的配置集合。修改后无需重启即刻生效。
@@ -276,29 +275,6 @@ func (c *Config) runtimeFromFields() *Runtime {
 	return rt
 }
 
-// syncFields 把运行时配置写回配置字段（供持久化使用）。
-func (c *Config) syncFields(rt *Runtime) {
-	c.Security.ClientKeys = append([]string(nil), rt.ClientKeys...)
-	c.Security.AdminToken = rt.AdminToken
-	c.Security.TrustProxyHeaders = boolPtr(rt.TrustProxyHeaders)
-	c.Routing.Strategy = rt.Strategy
-	c.Routing.MaxAttempts = rt.MaxAttempts
-	c.Routing.RetryStatus = append([]int(nil), rt.RetryStatus...)
-	c.Routing.ForceStreamUsage = rt.ForceStreamUsage
-	c.Routing.Cooldown = durationPtr(rt.Cooldown)
-	c.Routing.ProbeEnabled = boolPtr(rt.ProbeEnabled)
-	c.Routing.ProbeInterval = durationPtr(rt.ProbeInterval)
-	c.Routing.ProbeFailThreshold = rt.ProbeFailThreshold
-	c.Logging.AccessLog = rt.AccessLog
-	c.Logging.KeepLogs = rt.KeepLogs
-	c.Logging.RecordPayload = rt.RecordPayload
-	c.Logging.PayloadLimit = rt.PayloadLimit
-	c.Logging.LogArchive = rt.LogArchive
-	c.Server.RequestTimeout = Duration(rt.RequestTimeout)
-	c.Server.StreamTimeout = Duration(rt.StreamTimeout)
-	c.Upstream.ProxyURL = rt.ProxyURL
-}
-
 // LogFileEnabled 访问日志是否落盘（nil 视为开启）。
 func (c *Config) LogFileEnabled() bool {
 	return c.Logging.FileEnabled == nil || *c.Logging.FileEnabled
@@ -329,7 +305,9 @@ func (c *Config) applyDefaults() {
 	if c.Routing.MaxAttempts <= 0 {
 		c.Routing.MaxAttempts = 3
 	}
-	if len(c.Routing.RetryStatus) == 0 {
+	// nil = 未配置（取默认值）；显式写 `retry_status: []` 表示「不重试任何状态码」，
+	// 不能被默认值覆盖——否则设置页把重试列表清空、保存并重启后又会复活。
+	if c.Routing.RetryStatus == nil {
 		c.Routing.RetryStatus = []int{408, 409, 425, 429, 500, 502, 503, 504, 529}
 	}
 	if c.Logging.Level == "" {
@@ -375,8 +353,6 @@ func durationPtr(d time.Duration) *Duration {
 	v := Duration(d)
 	return &v
 }
-
-func boolPtr(b bool) *bool { return util.BoolPtr(b) }
 
 // DefaultPayloadLimit 单条日志每侧保存的摘要字符数上限。
 // 2000 偏小（长回复常被腰斩），提高到 8000；仍可通过设置页热更新调整。

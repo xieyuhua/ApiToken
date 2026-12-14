@@ -23,10 +23,10 @@ import (
 	"github.com/xieyuhua/apitoken/internal/webui"
 )
 
-// Server 网关 HTTP 服务。
 // Version 网关版本号。
 const Version = model.Version
 
+// Server 网关 HTTP 服务。
 type Server struct {
 	cfg   *config.Config
 	store *store.Store
@@ -254,15 +254,35 @@ func matchAny(token string, keys []string) bool {
 	return false
 }
 
+// maxRequestIDLen 请求 ID 的最大长度（按 rune 计）。
+// 客户端自带的 X-Request-Id 会原样进入日志并展示在管理页，不设上限时
+// 一个超大请求头就能把日志缓冲撑大、把页面撑乱。
+const maxRequestIDLen = 128
+
+// sanitizeRequestID 清洗客户端自带的请求 ID：截断超长值、剔除控制字符。
+// 保留单引号/双引号等字符——它们由前端转义负责，这里不改语义以免破坏客户端的关联。
+func sanitizeRequestID(id string) string {
+	id = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(id))
+	if rs := []rune(id); len(rs) > maxRequestIDLen {
+		return string(rs[:maxRequestIDLen])
+	}
+	return id
+}
+
 func requestIDMW(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := r.Header.Get("X-Request-Id")
+		id := sanitizeRequestID(r.Header.Get("X-Request-Id"))
 		if id == "" {
 			// 客户端未带 ID 时生成一个并写回请求头，保证代理、日志与响应头
 			// 使用同一个 ID，观测链路统一（覆盖 /v1/models、/healthz 等非代理路径）。
 			id = proxy.NewRequestID()
-			r.Header.Set("X-Request-Id", id)
 		}
+		r.Header.Set("X-Request-Id", id)
 		w.Header().Set("X-Request-Id", id)
 		next.ServeHTTP(w, r)
 	})

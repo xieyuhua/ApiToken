@@ -1,4 +1,5 @@
 // 对外模型视图：/v1/models 需要「哪些模型可用、分别映射到哪个渠道」。
+
 package store
 
 import (

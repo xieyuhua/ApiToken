@@ -40,7 +40,7 @@ func Save(c *Config) error {
 			TrustProxyHeaders: util.BoolPtr(rt.TrustProxyHeaders)},
 		Routing: RoutingConfig{
 			Strategy: rt.Strategy, MaxAttempts: rt.MaxAttempts,
-			ForceStreamUsage: rt.ForceStreamUsage, RetryStatus: append([]int(nil), rt.RetryStatus...),
+			ForceStreamUsage: rt.ForceStreamUsage, RetryStatus: retryStatusForSave(rt.RetryStatus),
 			Cooldown:     durationPtr(rt.Cooldown),
 			ProbeEnabled: util.BoolPtr(rt.ProbeEnabled), ProbeInterval: durationPtr(rt.ProbeInterval),
 			ProbeFailThreshold: rt.ProbeFailThreshold,
@@ -87,6 +87,15 @@ func Save(c *Config) error {
 		return err
 	}
 	return os.Rename(tmp, c.path)
+}
+
+// retryStatusForSave 把 nil（用户显式清空过重试列表）写成空列表 `[]` 而不是省略该字段：
+// 字段缺失在加载时会被当作「未配置」并套用默认值，等于把用户的清空操作又改回来。
+func retryStatusForSave(list []int) []int {
+	if list == nil {
+		return []int{}
+	}
+	return append([]int{}, list...)
 }
 
 func nodeFrom(v any, out *yaml.Node) error {

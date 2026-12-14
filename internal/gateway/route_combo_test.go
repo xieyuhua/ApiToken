@@ -149,7 +149,7 @@ func TestRouteModelNameFreeInput(t *testing.T) {
 		}
 	}
 	// 自由输入项必须置顶渲染，否则同样会被 MAX_LIST 截断
-	if strings.Index(js, "const rows = free ? [free].concat(hit) : hit;") < 0 {
+	if !strings.Contains(js, "const rows = free ? [free].concat(hit) : hit;") {
 		t.Fatal("自由输入项应与命中项合并后置顶渲染")
 	}
 }

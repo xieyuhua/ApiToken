@@ -56,6 +56,13 @@ routing:
 	return st
 }
 
+// cooldownRemaining 仅供测试观察冷却状态（生产代码直接读 cooldownUntil 或走 filterCooldown）。
+func (s *Store) cooldownRemaining(id string) time.Duration {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return time.Until(s.cooldownUntil[id])
+}
+
 // SetCooldown 供后台探活使用：设置后渠道进入冷却，传零值则解除冷却。
 func TestSetCooldownForProbe(t *testing.T) {
 	s := &Store{cooldownUntil: map[string]time.Time{}}
@@ -159,7 +166,7 @@ func TestCooldownDisabled(t *testing.T) {
 // 未配置时使用默认冷却（失败渠道被跳过）。
 func TestCooldownDefaultValue(t *testing.T) {
 	st := newCoolStore(t, "", 2)
-	if got := st.Config().RT().Cooldown; got != config.DefaultCooldown {
+	if got := st.cfg.RT().Cooldown; got != config.DefaultCooldown {
 		t.Fatalf("默认冷却 = %v, want %v", got, config.DefaultCooldown)
 	}
 	st.RecordChannelAttempt("a", false, time.Millisecond, 0, 0, "boom")
@@ -292,5 +299,36 @@ func modelRoute() model.Route {
 		Model:    "m1",
 		Channels: []string{"a", "b", "c"},
 		Enabled:  &enabled,
+	}
+}
+
+// Upsert 更新渠道时保留运行时统计：管理接口的编辑请求体不带 stats，
+// 若直接覆盖会把请求数 / token 清零（回归：之前每次编辑渠道都会触发）。
+func TestUpsertKeepsStatsOnUpdate(t *testing.T) {
+	st := newCoolStore(t, "", 1)
+	st.RecordFinish("a", "m1", true, 10*time.Millisecond, 5*time.Millisecond, 7, 3, "")
+
+	// 模拟前端编辑：只带配置字段
+	ch, err := st.Upsert(model.Channel{
+		ID: "a", Name: "改名", BaseURL: "https://example.com/v2",
+		APIKey: "sk-new", Models: []string{"m1"}, Enabled: true, Weight: 1,
+	})
+	if err != nil {
+		t.Fatalf("Upsert 失败: %v", err)
+	}
+	if ch.Stats.Requests != 1 || ch.Stats.PromptTokens != 7 || ch.Stats.CompletionTokens != 3 {
+		t.Fatalf("更新后统计被覆盖: %+v", ch.Stats)
+	}
+	if ch.Name != "改名" || ch.BaseURL != "https://example.com/v2" {
+		t.Fatalf("配置字段未更新: %+v", ch)
+	}
+
+	// 新建渠道仍从零统计开始
+	ch2, err := st.Upsert(model.Channel{ID: "b", Name: "新", BaseURL: "https://x/v1", Models: []string{"m2"}, Enabled: true})
+	if err != nil {
+		t.Fatalf("Upsert 失败: %v", err)
+	}
+	if ch2.Stats.Requests != 0 {
+		t.Fatalf("新渠道统计应为零: %+v", ch2.Stats)
 	}
 }

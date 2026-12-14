@@ -321,12 +321,12 @@ func TestLogSinkPurgeDropsPending(t *testing.T) {
 	for i := 1; i <= 10; i++ {
 		s.Enqueue(entry(i))
 	}
-	if n := s.queueLen(); n != 10 {
+	if n := len(s.queue); n != 10 {
 		t.Fatalf("队列应有 10 条，实际 %d", n)
 	}
 
 	s.Purge()
-	if n := s.queueLen(); n != 0 {
+	if n := len(s.queue); n != 0 {
 		t.Fatalf("Purge 后队列应为空，实际 %d", n)
 	}
 	if s.buf.Count() != 0 {

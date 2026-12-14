@@ -281,7 +281,7 @@ async function revealSecrets() {
     fillSecrets(revealedCache);
     return;
   }
-  if (!confirm('即将在浏览器中显示已保存的完整密钥。\\n\\n请确认当前环境安全（避免截图、录屏或旁人看到）。\\n\\n是否继续？')) return;
+  if (!confirm('即将在浏览器中显示已保存的完整密钥。\n\n请确认当前环境安全（避免截图、录屏或旁人看到）。\n\n是否继续？')) return;
   try {
     const d = await api('/admin/settings?reveal=1');
     revealedCache = {client_keys: d.settings.client_keys || [], admin_token: d.settings.admin_token || ''};
@@ -291,7 +291,7 @@ async function revealSecrets() {
 }
 
 function fillSecrets(d) {
-  $('clientKeys').value = (d.client_keys || []).join('\\n');
+  $('clientKeys').value = (d.client_keys || []).join('\n');
   $('adminToken').value = d.admin_token || '';
   $('adminToken').type = 'text';
   $('clientKeys').classList.add('revealed');

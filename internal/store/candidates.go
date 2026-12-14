@@ -3,6 +3,7 @@
 // Store 曾把渠道 CRUD、候选排序、统计、日志查询都堆在一个文件里（1000+ 行、7 个 map、
 // 4 把锁），改一处要在长文件里上下翻。这里只放「候选」这一类：锁定一份快照后，
 // 冷却过滤与排序都在锁外完成。
+
 package store
 
 import (
@@ -54,13 +55,6 @@ func (s *Store) filterCooldown(in []model.Candidate) []model.Candidate {
 	}
 	s.mu.RUnlock()
 	return out
-}
-
-// cooldownRemaining 渠道剩余冷却时长（<=0 表示可用）。
-func (s *Store) cooldownRemaining(id string) time.Duration {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return time.Until(s.cooldownUntil[id])
 }
 
 // cooldownSetting 当前生效的冷却时长（配置缺失时按关闭处理）。

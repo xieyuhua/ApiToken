@@ -176,9 +176,6 @@ func (s *LogSink) Purge() {
 	}
 }
 
-// queueLen 当前排队条数（观测/测试用）。
-func (s *LogSink) queueLen() int { return len(s.queue) }
-
 // Stats 返回丢弃与落盘条数，供 /admin/api-info 等观测。
 func (s *LogSink) Stats() (dropped, written int64) {
 	return s.dropped.Load(), s.written.Load()

@@ -1,12 +1,10 @@
 // 访问日志的查询视图：分页、过滤、导出与详情。
+
 package store
 
 import (
 	"github.com/xieyuhua/apitoken/internal/model"
 )
-
-// Logs 读取最近 n 条访问日志.
-func (s *Store) Logs(n int) []model.LogEntry { return s.logs.List(n) }
 
 // LogsCount 当前内存中保留的日志条数（O(1)，不拷贝缓冲）。
 func (s *Store) LogsCount() int { return s.logs.Count() }

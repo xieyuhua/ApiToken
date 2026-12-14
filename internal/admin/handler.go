@@ -122,7 +122,13 @@ func (h *Handler) getChannel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "渠道不存在")
 		return
 	}
-	writeJSON(w, http.StatusOK, ch)
+	// 与列表接口一致：默认脱敏，?reveal=1 才返回明文。
+	// 之前单渠道详情直接返回明文 Key，与「Key 不出现在管理 API 响应里」的约定相悖。
+	if r.URL.Query().Get("reveal") == "1" {
+		writeJSON(w, http.StatusOK, ch)
+		return
+	}
+	writeJSON(w, http.StatusOK, ch.Masked())
 }
 
 func (h *Handler) createChannel(w http.ResponseWriter, r *http.Request) {

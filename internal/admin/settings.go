@@ -24,7 +24,10 @@ type SettingsView struct {
 	Strategy         string `json:"strategy"`
 	MaxAttempts      int    `json:"max_attempts"`
 	ForceStreamUsage *bool  `json:"force_stream_usage"`
-	RetryStatus      []int  `json:"retry_status"`
+	// RetryStatus 触发切换渠道的状态码。用指针区分「未提交」（nil，不修改）与
+	// 「提交了空数组」（指向空切片，清空重试列表）：页面把所有复选框取消勾选再保存时，
+	// 必须真的能存成空列表——否则保存成功却没有任何变化，用户无从察觉。
+	RetryStatus *[]int `json:"retry_status"`
 	// CooldownSeconds 渠道失败后的冷却秒数；0 = 关闭冷却。nil = 不修改
 	CooldownSeconds *int `json:"cooldown_seconds"`
 
@@ -67,6 +70,8 @@ type SettingsMeta struct {
 func viewFromRuntime(rt *config.Runtime, level string) SettingsView {
 	cd := int(rt.Cooldown / time.Second)
 	iv := int(rt.ProbeInterval / time.Second)
+	// 用空切片而非 nil：JSON 里应输出 []，前端拿到 null 后再回传会把「清空」丢掉
+	retry := append([]int{}, rt.RetryStatus...)
 	return SettingsView{
 		ClientKeys:           append([]string(nil), rt.ClientKeys...),
 		AdminToken:           rt.AdminToken,
@@ -74,7 +79,7 @@ func viewFromRuntime(rt *config.Runtime, level string) SettingsView {
 		Strategy:             rt.Strategy,
 		MaxAttempts:          rt.MaxAttempts,
 		ForceStreamUsage:     util.BoolPtr(rt.ForceStreamUsage),
-		RetryStatus:          append([]int(nil), rt.RetryStatus...),
+		RetryStatus:          &retry,
 		CooldownSeconds:      &cd,
 		ProbeEnabled:         util.BoolPtr(rt.ProbeEnabled),
 		ProbeIntervalSeconds: &iv,
@@ -196,8 +201,13 @@ func applyRoutingSettings(in SettingsView, next *config.Runtime) error {
 	if in.ForceStreamUsage != nil {
 		next.ForceStreamUsage = *in.ForceStreamUsage
 	}
-	if len(in.RetryStatus) > 0 {
-		next.RetryStatus = in.RetryStatus
+	// nil = 未提交该字段（保持现状）；非 nil 时整体替换，允许存成空列表
+	if in.RetryStatus != nil {
+		if len(*in.RetryStatus) > 0 {
+			next.RetryStatus = append([]int(nil), (*in.RetryStatus)...)
+		} else {
+			next.RetryStatus = nil
+		}
 	}
 	// 冷却：仅当提交了该字段才改（旧客户端不提交时保持现状）。
 	if in.CooldownSeconds != nil {

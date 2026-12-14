@@ -276,8 +276,10 @@
                     '<td class="mono" title="' + esc(e.user_agent || '') + '">' + uaShort + '</td>' +
                     '<td>' + note + '</td>' +
                     '<td class="nowrap">' +
-                    '<button class="mini ghost" onclick="showDetail(\'' + esc(e.request_id) + '\')">详情</button>' +
-                    '<button class="mini ghost" onclick="copyId(\'' + esc(e.request_id) + '\')">复制ID</button>' +
+                    // request_id 可由客户端通过 X-Request-Id 任意指定：必须走 esc，
+                    // 单引号同样要转义，否则会截断 onclick 属性注入脚本
+                    '<button class="mini ghost" data-rid="' + esc(e.request_id) + '" onclick="showDetail(this.dataset.rid)">详情</button>' +
+                    '<button class="mini ghost" data-rid="' + esc(e.request_id) + '" onclick="copyId(this.dataset.rid)">复制ID</button>' +
                     '</td></tr>';
             }).join('');
         }
@@ -332,6 +334,7 @@
             lastRequestId = requestId;
             try {
                 const d = await api('/admin/logs/' + encodeURIComponent(requestId));
+                // request_id 来自客户端请求头，必须按纯文本写入，不能拼 HTML
                 $('d_id').textContent = requestId;
                 const s = d.summary || {};
                 const attempts = (d.attempts || []).map((a, i) => {
