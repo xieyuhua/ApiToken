@@ -759,10 +759,22 @@ JSONL 正是它们最省事的输入格式。
 | --- | --- |
 | `make build` | 构建二进制到仓库根目录（`go build -o apitoken[.exe] ./cmd/gateway`） |
 | `make run` | 用 `config.yaml` 直接启动 |
+| `make release` | 一键打包多平台（Windows/Linux/macOS × amd64/arm64），输出到 `dist/` |
 | `make test` | 跑后端测试（`go test ./...`，含 mock 上游的故障转移、流式、管理接口用例） |
 | `make vet` | 静态检查（`go vet ./...`） |
 | `make fmt` | 格式化（`gofmt -l -w .`） |
 | `make clean` | 删除构建产物 |
+
+多平台发布包：
+
+```bash
+make release                       # 等价：go run ./tools/release
+go run ./tools/release -version 1.2.3 -out dist
+```
+
+目标平台为 `windows/amd64`、`linux/amd64`、`linux/arm64`、`darwin/amd64`、`darwin/arm64`；
+Windows 产物为 `.zip`，其余为 `.tar.gz`，包内包含二进制与示例 `config.yaml`，同时生成
+`dist/SHA256SUMS`。修改 `tools/release/main.go` 里的 `platforms` 即可增删平台。
 
 ### 11.2 测试分层
 

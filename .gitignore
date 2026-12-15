@@ -2,6 +2,7 @@
 apitoken
 apitoken.exe
 *.exe
+dist/
 
 # 运行期数据（含 API Key，勿提交）
 data/
