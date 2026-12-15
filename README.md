@@ -769,6 +769,7 @@ JSONL 正是它们最省事的输入格式。
 
 ```bash
 make release                       # 等价：go run ./tools/release
+sh release.sh                      # 无需 make 的跨平台入口（参数透传）
 go run ./tools/release -version 1.2.3 -out dist
 ```
 
